@@ -1,0 +1,15 @@
+{
+  "baseline": {
+    "mae": 23.49,
+    "rmse": 44.05
+  },
+  "model": {
+    "name": "HistGradientBoosting (Delta)",
+    "mae": 23.14,
+    "rmse": 40.96
+  },
+  "mae_improvement_pct": 1.5,
+  "residual_std": 39.61,
+  "train_rows": 6535,
+  "test_rows": 1634
+}
