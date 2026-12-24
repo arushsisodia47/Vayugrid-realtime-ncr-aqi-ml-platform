@@ -27,7 +27,6 @@ def fetch_latest_for_station(station_id):
     meta_resp.raise_for_status()
     sensors = meta_resp.json().get("results", [])
 
-    # Map sensor_id -> parameter name (pm25 / pm10)
     sensor_param = {}
     for s in sensors:
         sid = s.get("id")
@@ -35,7 +34,6 @@ def fetch_latest_for_station(station_id):
         if sid and param in ("pm25", "pm10"):
             sensor_param[sid] = param
 
-    # Bucket readings by UTC hour
     buckets = {}
     for r in results:
         sid = r.get("sensorsId")
@@ -46,12 +44,13 @@ def fetch_latest_for_station(station_id):
         if not param or value is None or not dt_str:
             continue
 
-        dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
-        hour_ts = dt.replace(minute=0, second=0, microsecond=0)
+        # Convert UTC to IST to match `timestamp_ist` in Neon
+        dt_utc = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+        dt_ist = dt_utc.astimezone(IST).replace(minute=0, second=0, microsecond=0, tzinfo=None)
 
-        if hour_ts not in buckets:
-            buckets[hour_ts] = {"pm25": None, "pm10": None}
-        buckets[hour_ts][param] = value
+        if dt_ist not in buckets:
+            buckets[dt_ist] = {"pm25": None, "pm10": None}
+        buckets[dt_ist][param] = value
 
     return buckets
 
@@ -73,9 +72,9 @@ def main():
                     for hour_ts, vals in buckets.items():
                         cur.execute(
                             """
-                            INSERT INTO readings (station_id, ts, pm25, pm10)
+                            INSERT INTO readings (station_id, timestamp_ist, pm25, pm10)
                             VALUES (%s, %s, %s, %s)
-                            ON CONFLICT (station_id, ts)
+                            ON CONFLICT (station_id, timestamp_ist)
                             DO UPDATE SET
                                 pm25 = COALESCE(EXCLUDED.pm25, readings.pm25),
                                 pm10 = COALESCE(EXCLUDED.pm10, readings.pm10);
