@@ -22,9 +22,8 @@ const STATION_OPTIONS = [
   { value: "10920", label: "Faridabad · NIT" },
   { value: "all_delhi", label: "All Delhi" },
   { value: "17", label: "Delhi · R K Puram" },
-  { value: "10487", label: "Delhi · Anand Vihar" },
   { value: "8235", label: "Delhi · Jahangirpuri" },
-  { value: "all_ncr", label: "All NCR (6 stations)" },
+  { value: "all_ncr", label: "All NCR (5 stations)" },
 ];
 
 const POLLUTANTS = [
@@ -163,7 +162,7 @@ export default function App() {
         setForecast(fc);
       })
       .catch(() => {
-        setError("Could not reach the API. Make sure `node server.js` is running in the backend folder.");
+        setError("Could not reach the API. Make sure the backend service is running.");
       })
       .finally(() => setLoading(false));
   }, [station, pollutant, days]);
@@ -175,6 +174,23 @@ export default function App() {
   };
 
   const activePollutant = POLLUTANTS.find((p) => p.value === pollutant) || POLLUTANTS[0];
+
+  const latestPoint = timeseries.length ? timeseries[timeseries.length - 1] : null;
+  const latestValue =
+    latestPoint?.value !== null && latestPoint?.value !== undefined
+      ? Number(latestPoint.value).toFixed(1)
+      : "--";
+  const latestTimeLabel = latestPoint?.ts
+    ? new Date(latestPoint.ts).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }) + " IST"
+    : "--";
+
   const grap = overview?.grap || {};
   const pct = overview?.pct_change_24h ?? 0;
   const metrics = forecast?.metrics;
@@ -239,7 +255,7 @@ export default function App() {
             <VayuGridLogo />
             <div>
               <div style={{ fontWeight: 700, fontSize: 15.5, lineHeight: 1.15, letterSpacing: "-0.01em" }}>VayuGrid</div>
-              <div style={{ fontSize: 11.5, color: t.muted }}>Delhi-NCR · 6 CPCB Stations</div>
+              <div style={{ fontSize: 11.5, color: t.muted }}>Delhi-NCR · 5 CPCB Stations</div>
               <div style={{ fontSize: 11, color: t.accent, fontWeight: 600, marginTop: 1, fontVariantNumeric: "tabular-nums" }}>
                 {formattedClock} IST
               </div>
@@ -326,12 +342,14 @@ export default function App() {
               Latest reading synced:{" "}
               <strong style={{ color: t.text }}>
                 {new Date(overview.current.last_updated).toLocaleString("en-IN", {
+                  timeZone: "Asia/Kolkata",
                   day: "2-digit",
                   month: "short",
                   hour: "2-digit",
                   minute: "2-digit",
                   hour12: true,
-                })}
+                })}{" "}
+                IST
               </strong>
             </div>
           )}
@@ -375,7 +393,20 @@ export default function App() {
             <p style={{ color: t.muted, fontSize: 14 }}>Loading readings...</p>
           ) : (
             <>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, marginBottom: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16, marginBottom: 16 }}>
+                <div style={card}>
+                  <div style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: "0.04em", color: t.muted }}>
+                    LATEST {activePollutant.label} (HOURLY)
+                  </div>
+                  <div style={{ fontSize: 34, fontWeight: 700, marginTop: 6 }}>
+                    {latestValue}{" "}
+                    <span style={{ fontSize: 15, fontWeight: 400, color: t.muted }}>{activePollutant.unit}</span>
+                  </div>
+                  <div style={{ fontSize: 12.5, marginTop: 8, color: t.accent, fontWeight: 500 }}>
+                    Synced: {latestTimeLabel}
+                  </div>
+                </div>
+
                 <div style={card}>
                   <div style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: "0.04em", color: t.muted }}>LIVE AQI (CPCB)</div>
                   <div style={{ fontSize: 34, fontWeight: 700, marginTop: 6 }}>{overview?.aqi ?? "--"}</div>
