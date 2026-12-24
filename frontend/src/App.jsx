@@ -13,7 +13,7 @@ import {
   CartesianGrid,
 } from "recharts";
 
-const API_BASE = "http://localhost:5000/api";
+const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
 const STATION_OPTIONS = [
   { value: "all_faridabad", label: "All Faridabad" },
