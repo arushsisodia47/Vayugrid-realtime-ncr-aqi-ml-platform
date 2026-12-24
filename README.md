@@ -10,7 +10,8 @@ An end-to-end air quality monitoring, analytics, and 24-hour $\text{PM}_{2.5}$ f
 
 ## Live Links
 
-- Frontend Dashboard (Vercel): https://vayugrid-realtime-ncr-aqi-ml-platform-newrm76fj-sage-8a75.vercel.app/
+- Frontend Dashboard (Vercel): https://vayugrid-realtime-ncr-aqi-ml-platfo.vercel.app
+
 - Backend API (Render): https://vayugrid-api.onrender.com
 
 ---
