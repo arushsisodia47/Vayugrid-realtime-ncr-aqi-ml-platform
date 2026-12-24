@@ -10,11 +10,13 @@ API_KEY = os.getenv("OPENAQ_API_KEY")
 DATABASE_URL = os.getenv("DATABASE_URL")
 IST = timezone(timedelta(hours=5, minutes=30))
 
-STATIONS = [10908, 10820, 10920, 17, 10487, 8235]
+# Matches the 5 stations present in Neon's `stations` table
+STATIONS = [10908, 10820, 10920, 17, 8235]
 HEADERS = {"X-API-Key": API_KEY} if API_KEY else {}
 
 
 def fetch_latest_for_station(station_id):
+    """Fetch latest PM2.5 and PM10 readings for a station from OpenAQ v3."""
     url = f"https://api.openaq.org/v3/locations/{station_id}/latest"
     resp = requests.get(url, headers=HEADERS, timeout=20)
     resp.raise_for_status()
@@ -23,69 +25,76 @@ def fetch_latest_for_station(station_id):
     meta_url = f"https://api.openaq.org/v3/locations/{station_id}/sensors"
     meta_resp = requests.get(meta_url, headers=HEADERS, timeout=20)
     meta_resp.raise_for_status()
-    sensor_map = {
-        s["id"]: s["parameter"]["name"].lower()
-        for s in meta_resp.json().get("results", [])
-    }
+    sensors = meta_resp.json().get("results", [])
 
+    # Map sensor_id -> parameter name (pm25 / pm10)
+    sensor_param = {}
+    for s in sensors:
+        sid = s.get("id")
+        param = (s.get("parameter") or {}).get("name", "").lower()
+        if sid and param in ("pm25", "pm10"):
+            sensor_param[sid] = param
+
+    # Bucket readings by UTC hour
     buckets = {}
-    for item in results:
-        param = sensor_map.get(item.get("sensorsId"))
-        if param not in {"pm25", "pm10", "no2", "so2", "co"}:
+    for r in results:
+        sid = r.get("sensorsId")
+        param = sensor_param.get(sid)
+        value = r.get("value")
+        dt_str = (r.get("datetime") or {}).get("utc")
+
+        if not param or value is None or not dt_str:
             continue
-        dt_utc = item.get("datetime", {}).get("utc")
-        val = item.get("value")
-        if not dt_utc or val is None or val < 0:
-            continue
-        dt_ist = datetime.fromisoformat(dt_utc.replace("Z", "+00:00")).astimezone(IST)
-        hour_key = dt_ist.replace(minute=0, second=0, microsecond=0).replace(tzinfo=None)
-        buckets.setdefault(hour_key, {})[param] = float(val)
+
+        dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+        hour_ts = dt.replace(minute=0, second=0, microsecond=0)
+
+        if hour_ts not in buckets:
+            buckets[hour_ts] = {"pm25": None, "pm10": None}
+        buckets[hour_ts][param] = value
 
     return buckets
 
 
 def main():
     if not DATABASE_URL:
-        raise ValueError("DATABASE_URL is missing in environment.")
+        raise ValueError("DATABASE_URL environment variable is not set.")
 
     conn = psycopg2.connect(DATABASE_URL)
-    cur = conn.cursor()
-    inserted = 0
+    total_upserted = 0
 
-    for sid in STATIONS:
-        try:
-            buckets = fetch_latest_for_station(sid)
-            for ts_ist, vals in buckets.items():
-                cur.execute(
-                    """
-                    INSERT INTO readings (station_id, timestamp_ist, pm25, pm10, no2, so2, co)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (station_id, timestamp_ist) DO UPDATE SET
-                        pm25 = COALESCE(EXCLUDED.pm25, readings.pm25),
-                        pm10 = COALESCE(EXCLUDED.pm10, readings.pm10),
-                        no2  = COALESCE(EXCLUDED.no2,  readings.no2),
-                        so2  = COALESCE(EXCLUDED.so2,  readings.so2),
-                        co   = COALESCE(EXCLUDED.co,   readings.co);
-                    """,
-                    (
-                        sid,
-                        ts_ist,
-                        vals.get("pm25"),
-                        vals.get("pm10"),
-                        vals.get("no2"),
-                        vals.get("so2"),
-                        vals.get("co"),
-                    ),
-                )
-                inserted += 1
-            print(f"Station {sid}: synced {len(buckets)} latest hour bucket(s)")
-        except Exception as e:
-            print(f"Station {sid} skipped: {e}")
+    try:
+        with conn.cursor() as cur:
+            for station_id in STATIONS:
+                try:
+                    buckets = fetch_latest_for_station(station_id)
+                    synced = 0
 
-    conn.commit()
-    cur.close()
-    conn.close()
-    print(f"Done. Upserted {inserted} station-hour rows into Neon.")
+                    for hour_ts, vals in buckets.items():
+                        cur.execute(
+                            """
+                            INSERT INTO readings (station_id, ts, pm25, pm10)
+                            VALUES (%s, %s, %s, %s)
+                            ON CONFLICT (station_id, ts)
+                            DO UPDATE SET
+                                pm25 = COALESCE(EXCLUDED.pm25, readings.pm25),
+                                pm10 = COALESCE(EXCLUDED.pm10, readings.pm10);
+                            """,
+                            (station_id, hour_ts, vals["pm25"], vals["pm10"]),
+                        )
+                        synced += 1
+
+                    conn.commit()
+                    total_upserted += synced
+                    print(f"Station {station_id}: synced {synced} latest hour bucket(s)")
+
+                except Exception as e:
+                    conn.rollback()
+                    print(f"Station {station_id} skipped: {e}")
+
+        print(f"Done. Upserted {total_upserted} station-hour rows into Neon.")
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":
